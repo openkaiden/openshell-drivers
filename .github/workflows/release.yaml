@@ -85,9 +85,11 @@ jobs:
             echo "::error::unexpected OpenShell pin: ${core}"
             exit 1
           fi
-          echo "sha=${sha}" >> "${GITHUB_OUTPUT}"
-          echo "core-version=${core#v}" >> "${GITHUB_OUTPUT}"
-          echo "core-sha=${core_sha}" >> "${GITHUB_OUTPUT}"
+          {
+            echo "sha=${sha}"
+            echo "core-version=${core#v}"
+            echo "core-sha=${core_sha}"
+          } >> "${GITHUB_OUTPUT}"
 
   # What runs inside the microVMs: the kernel, which the VM driver reads from kernel_path, and
   # umoci, which it embeds. On macOS the guest is aarch64 Linux too.
