@@ -55,6 +55,7 @@ jobs:
     outputs:
       sha: ${{ steps.desktop.outputs.sha }}
       core-version: ${{ steps.desktop.outputs.core-version }}
+      core-sha: ${{ steps.desktop.outputs.core-sha }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -75,15 +76,18 @@ jobs:
         id: desktop
         run: |
           sha=$(gh api "repos/ai-openshell/desktop/commits/refs/tags/${TAG}" --jq .sha)
-          core=$(gh api "repos/ai-openshell/desktop/contents/flake.lock?ref=${sha}" \
+          pin=$(gh api "repos/ai-openshell/desktop/contents/flake.lock?ref=${sha}" \
             -H 'Accept: application/vnd.github.raw' \
-            | jq -er '.nodes[.nodes[.root].inputs.openshell].original.ref')
+            | jq -ec '.nodes[.nodes[.root].inputs.openshell]')
+          core=$(jq -er .original.ref <<< "${pin}")
+          core_sha=$(jq -er .locked.rev <<< "${pin}")
           if ! [[ "${core}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-pre\.[0-9]+)?$ ]]; then
             echo "::error::unexpected OpenShell pin: ${core}"
             exit 1
           fi
           echo "sha=${sha}" >> "${GITHUB_OUTPUT}"
           echo "core-version=${core#v}" >> "${GITHUB_OUTPUT}"
+          echo "core-sha=${core_sha}" >> "${GITHUB_OUTPUT}"
 
   # What runs inside the microVMs: the kernel, which the VM driver reads from kernel_path, and
   # umoci, which it embeds. On macOS the guest is aarch64 Linux too.
@@ -145,6 +149,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
+      fail-fast: false
       matrix:
         include:
           # The guest shell targets an old glibc, so the binaries run outside the Nix store.
@@ -192,12 +197,27 @@ jobs:
             cargo auditable build --release --target "${TRIPLE}" --bins \
             -p openshell-driver-vm -p openshell-driver-podman -p openshell-driver-docker
 
+      # The VM driver runs the supervisor on the host (OPENSHELL_VM_SUPERVISOR_BIN), but OpenShell
+      # releases only include it for Linux.
+      - name: Build the supervisor
+        if: runner.os == 'macOS'
+        env:
+          CORE_SHA: ${{ needs.prepare.outputs.core-sha }}
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+          OPENSHELL_IMAGE_TAG: ${{ needs.prepare.outputs.core-version }}
+          OPENSHELL_GIT_VERSION: ${{ needs.prepare.outputs.core-version }}
+        run: |
+          GIT_DIR=/nonexistent nix develop ".#${DEV_SHELL}" -c \
+            cargo auditable install --locked --no-track --target "${TRIPLE}" --root "${RUNNER_TEMP}/supervisor" \
+            --git https://github.com/ai-openshell/openshell --rev "${CORE_SHA}" \
+            --bin openshell-supervisor openshell-supervisor
+          cp "${RUNNER_TEMP}/supervisor/bin/openshell-supervisor" "target/${TRIPLE}/release/"
+
       - name: Remove Nix store references and sign
         if: runner.os == 'macOS'
         run: |
           cd "target/${TRIPLE}/release"
-          for driver in vm podman docker; do
-            binary="openshell-driver-${driver}"
+          for binary in openshell-driver-{vm,podman,docker} openshell-supervisor; do
             otool -L "${binary}" | awk '/\/nix\/store\/.*\/libiconv\.2\.dylib/ {print $1}' | while read -r lib; do
               install_name_tool -change "${lib}" /usr/lib/libiconv.2.dylib "${binary}"
             done
@@ -207,7 +227,7 @@ jobs:
               exit 1
             fi
           done
-          codesign --force -s - openshell-driver-podman openshell-driver-docker
+          codesign --force -s - openshell-driver-podman openshell-driver-docker openshell-supervisor
           codesign --force -s - \
             --entitlements "${GITHUB_WORKSPACE}/crates/openshell-driver-vm/entitlements.plist" \
             openshell-driver-vm
@@ -215,8 +235,11 @@ jobs:
       - name: Check and package
         run: |
           mkdir dist
-          for driver in vm podman docker; do
-            binary="openshell-driver-${driver}"
+          binaries=(openshell-driver-{vm,podman,docker})
+          if [[ "${RUNNER_OS}" == macOS ]]; then
+            binaries+=(openshell-supervisor)
+          fi
+          for binary in "${binaries[@]}"; do
             version=$("target/${TRIPLE}/release/${binary}" --version)
             echo "${version}"
             [[ "${version}" == "${binary} "* ]]

@@ -26,6 +26,7 @@ The run fails if the release already exists. To rebuild a tag, delete its releas
 | `openshell-driver-vm-<triple>.tar.gz` | VM driver |
 | `openshell-driver-podman-<triple>.tar.gz` | Podman driver |
 | `openshell-driver-docker-<triple>.tar.gz` | Docker driver |
+| `openshell-supervisor-aarch64-apple-darwin.tar.gz` | Host supervisor for the VM driver; OpenShell releases only include it for Linux |
 | `openshell-vm-kernel-<arch>.tar.gz` | Linux guest kernel for the VM driver (`vm-kernel`) |
 | `SHA256SUMS` | Checksums |
 
@@ -39,8 +40,13 @@ The macOS binaries are signed ad hoc, the VM driver with the Hypervisor entitlem
 Use the drivers with the OpenShell version given in the release notes: the gateway and the drivers
 must be upgraded together.
 
-The VM driver also needs a guest kernel and the static Linux `openshell-sandbox` binary, which is in
-the OpenShell release (`openshell-sandbox-<arch>-unknown-linux-musl.tar.gz`):
+The VM driver also needs:
+
+- a guest kernel
+- the static Linux `openshell-sandbox` binary, from the OpenShell release
+  (`openshell-sandbox-<arch>-unknown-linux-musl.tar.gz`)
+- the `OPENSHELL_VM_SUPERVISOR_BIN` environment variable, set to the path of `openshell-supervisor`
+  (on Linux, from the OpenShell release)
 
 ```toml
 [openshell.drivers.vm]
