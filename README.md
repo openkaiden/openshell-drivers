@@ -40,19 +40,28 @@ The macOS binaries are signed ad hoc, the VM driver with the Hypervisor entitlem
 Use the drivers with the OpenShell version given in the release notes: the gateway and the drivers
 must be upgraded together.
 
+Every driver needs the static Linux `openshell-sandbox` binary for the architecture of the sandboxes.
+It is in the OpenShell release (`openshell-sandbox-<arch>-unknown-linux-musl.tar.gz`):
+
+```toml
+[openshell.drivers.podman]
+sandbox_runtime_path = "/path/to/openshell-sandbox"
+```
+
 The VM driver also needs:
 
-- a guest kernel
-- the static Linux `openshell-sandbox` binary, from the OpenShell release
-  (`openshell-sandbox-<arch>-unknown-linux-musl.tar.gz`)
+- the guest kernel from this release:
+
+  ```toml
+  [openshell.drivers.vm]
+  kernel_path = "/path/to/vm-kernel"
+  sandbox_runtime_path = "/path/to/openshell-sandbox"
+  ```
+
 - the `OPENSHELL_VM_SUPERVISOR_BIN` environment variable, set to the path of `openshell-supervisor`
   (on Linux, from the OpenShell release)
 
-```toml
-[openshell.drivers.vm]
-kernel_path = "/path/to/vm-kernel"
-sandbox_runtime_path = "/path/to/openshell-sandbox"
-```
+To use drivers that are not next to `openshell-gateway`, set `driver_dir` in `[openshell.gateway]`.
 
 ## License
 
